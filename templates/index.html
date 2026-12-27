@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>說說芽｜復述練習</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header>
+    <svg class="mascot" viewBox="0 0 64 64" aria-hidden="true">
+      <path d="M32 18 C32 10 26 6 19 7 C20 15 25 19 32 18 Z" fill="#8cc084"/>
+      <path d="M32 18 C32 11 38 8 45 9 C43 16 39 19 32 18 Z" fill="#a9d49f"/>
+      <ellipse cx="32" cy="40" rx="23" ry="21" fill="#ffd9a0"/>
+      <circle cx="24" cy="37" r="2.6" fill="#5a4636"/><circle cx="40" cy="37" r="2.6" fill="#5a4636"/>
+      <path d="M27 45 Q32 50 37 45" fill="none" stroke="#5a4636" stroke-width="2.2" stroke-linecap="round"/>
+      <circle cx="18" cy="44" r="3.4" fill="#ffb4a2"/><circle cx="46" cy="44" r="3.4" fill="#ffb4a2"/>
+    </svg>
+    <div>
+      <h1>說說芽</h1>
+      <p>讀一段，用自己的話說一次。</p>
+    </div>
+  </header>
+
+  <main>
+    {% if demo %}<p class="notice">示範模式：尚未設定 Gemini 金鑰，分數是固定範例。</p>{% endif %}
+
+    <section id="tab-train" class="tab">
+      <div id="step-material" class="card">
+        <h2>1. 放入材料</h2>
+        <label class="file-btn">上傳 Word / PDF / txt
+          <input id="file" type="file" accept=".docx,.pdf,.txt">
+        </label>
+        <textarea id="material" rows="9" maxlength="{{ max_chars }}" placeholder="或是直接把文章貼在這裡（至少 30 個字）"></textarea>
+        <p class="hint"><span id="count">0</span> / {{ max_chars }} 字</p>
+        <button id="to-record" class="primary">讀好了，開始復述</button>
+      </div>
+
+      <div id="step-record" class="card center" hidden>
+        <h2>2. 用自己的話說一次</h2>
+        <p class="hint">原文已經收起來了，最長 3 分鐘。</p>
+        <p id="timer">00:00</p>
+        <button id="record" class="mic">開始錄音</button>
+        <audio id="playback" controls hidden></audio>
+        <details>
+          <summary>沒有麥克風？改用打字</summary>
+          <textarea id="typed" rows="5" placeholder="不看原文，打下你的復述"></textarea>
+        </details>
+        <button id="submit" class="primary">送出評分</button>
+        <button id="back" class="link">回去看原文</button>
+      </div>
+
+      <div id="step-report" hidden>
+        <div id="report"></div>
+        <button id="again" class="primary">同一篇再練一次</button>
+        <button id="new" class="link">換一篇材料</button>
+      </div>
+    </section>
+
+    <section id="tab-history" class="tab" hidden>
+      <div class="stats">
+        <div class="card"><strong id="stat-days">0</strong><span>本月打卡天數</span></div>
+        <div class="card"><strong id="stat-avg">–</strong><span>平均分</span></div>
+        <div class="card"><strong id="stat-best">–</strong><span>最佳分</span></div>
+      </div>
+      <div class="card">
+        <div class="cal-head">
+          <button id="prev" class="link" aria-label="上個月">‹</button>
+          <h2 id="month"></h2>
+          <button id="next" class="link" aria-label="下個月">›</button>
+        </div>
+        <div id="calendar" class="calendar"></div>
+      </div>
+      <div id="day-detail"></div>
+      <div class="card"><h2>能力畫像</h2><div id="radar"></div></div>
+      <div class="card"><h2>最近分數</h2><div id="trend"></div></div>
+    </section>
+
+    <section id="tab-me" class="tab" hidden>
+      <div class="card">
+        <h2>怎麼評分</h2>
+        <p>AI 從{% for label in dimensions.values() %}「{{ label }}」{% endfor %}五個面向給 0 到 5 分，總分是五項平均。AI 的分數僅供練習參考。</p>
+      </div>
+      <div class="card">
+        <h2>你的資料</h2>
+        <p>練習紀錄存在執行網站的主機上，依瀏覽器區分；清除 cookie 後會看不到舊紀錄。錄音不會保存。啟用 AI 時，材料和錄音會送到 Google Gemini；免費方案的內容可能被用來改善服務，請不要放機密資料。</p>
+        <button id="clear" class="danger">清除所有紀錄</button>
+      </div>
+    </section>
+  </main>
+
+  <nav>
+    <button data-tab="train" class="active">訓練</button>
+    <button data-tab="history">紀錄</button>
+    <button data-tab="me">我的</button>
+  </nav>
+
+  <div id="toast" role="alert" hidden></div>
+
+  <script>window.DIMENSIONS = {{ dimensions | tojson }};</script>
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
