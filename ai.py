@@ -1,6 +1,7 @@
 """呼叫 Gemini 評分。沒有設定金鑰時使用示範模式。"""
 import logging
 import os
+import time
 
 from google import genai
 from google.genai import errors, types
@@ -17,6 +18,7 @@ DIMENSIONS = {
 }
 DEFAULT_MODEL = "gemini-3.8-flash"
 FALLBACK_MODEL = "gemini-3.5-flash-lite"
+TIMEOUT_SECONDS = float(os.getenv("GEMINI_TIMEOUT", "35"))  # 單一模型最多等多久，超過就換備用模型
 
 
 class AIError(RuntimeError):
@@ -118,23 +120,33 @@ def evaluate(material, audio=None, typed_text=""):
     else:
         contents.append(f"以下是使用者打字的復述（transcript 照原樣填入）：\n{typed_text}")
 
-    client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+    client = genai.Client(
+        api_key=os.environ["GEMINI_API_KEY"],
+        http_options=types.HttpOptions(timeout=int(TIMEOUT_SECONDS * 1000)),
+    )
     models = list(dict.fromkeys([os.getenv("GEMINI_MODEL") or DEFAULT_MODEL, FALLBACK_MODEL]))
-    response = None
+    response, last_error = None, None
     for model in models:
+        started = time.monotonic()
         try:
             response = _call(client, model, contents)
+            log.info("Gemini %s 完成，花了 %.1f 秒", model, time.monotonic() - started)
             break
         except errors.APIError as exc:
+            last_error = exc
             log.warning("Gemini %s 失敗：%s %s", model, exc.code, exc.message)
-            # 額度用完、模型不存在、伺服器忙碌時才換備用模型
-            if exc.code not in (404, 429, 500, 503) or model == models[-1]:
-                if exc.code == 429:
-                    raise AIError("免費額度暫時用完了，請稍後再試") from exc
+            # 額度用完、模型不存在、伺服器忙碌時才換備用模型；其他錯誤（例如金鑰錯誤）直接停止
+            if exc.code not in (404, 429, 500, 503):
                 raise AIError(f"Gemini 回應錯誤（{exc.code}），請檢查金鑰或稍後再試") from exc
-        except Exception as exc:
-            log.exception("無法連線到 Gemini")
-            raise AIError("無法連線到 Gemini，請檢查網路") from exc
+        except Exception as exc:  # 逾時、連線中斷：換下一個模型再試
+            last_error = exc
+            log.warning("Gemini %s 無回應或連線失敗（%.1f 秒）：%r", model, time.monotonic() - started, exc)
+    else:
+        if isinstance(last_error, errors.APIError) and last_error.code == 429:
+            raise AIError("免費額度暫時用完了，請稍後再試") from last_error
+        if isinstance(last_error, errors.APIError):
+            raise AIError(f"Gemini 回應錯誤（{last_error.code}），請稍後再試") from last_error
+        raise AIError("Gemini 回應太慢或連不上，請稍後再試") from last_error
 
     result = response.parsed
     if not isinstance(result, Evaluation):
