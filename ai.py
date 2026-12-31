@@ -16,9 +16,11 @@ DIMENSIONS = {
     "clarity": "說清楚",
     "own_words": "自己的話",
 }
-DEFAULT_MODEL = "gemini-3.8-flash"
-FALLBACK_MODEL = "gemini-3.5-flash-lite"
-TIMEOUT_SECONDS = float(os.getenv("GEMINI_TIMEOUT", "35"))  # 單一模型最多等多久，超過就換備用模型
+# 依序嘗試：先用比較快的 Lite，忙線或逾時就換下一個。可用環境變數 GEMINI_MODEL 指定第一個
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
+FALLBACK_MODELS = ["gemini-3.8-flash", "gemini-3.1-flash-lite"]
+RETRY_CODES = (404, 408, 429, 500, 502, 503, 504)
+TIMEOUT_SECONDS = float(os.getenv("GEMINI_TIMEOUT", "25"))  # 單一模型最多等多久，超過就換備用模型
 
 
 class AIError(RuntimeError):
@@ -124,7 +126,7 @@ def evaluate(material, audio=None, typed_text=""):
         api_key=os.environ["GEMINI_API_KEY"],
         http_options=types.HttpOptions(timeout=int(TIMEOUT_SECONDS * 1000)),
     )
-    models = list(dict.fromkeys([os.getenv("GEMINI_MODEL") or DEFAULT_MODEL, FALLBACK_MODEL]))
+    models = list(dict.fromkeys([os.getenv("GEMINI_MODEL") or DEFAULT_MODEL, *FALLBACK_MODELS]))
     response, last_error = None, None
     for model in models:
         started = time.monotonic()
@@ -135,8 +137,8 @@ def evaluate(material, audio=None, typed_text=""):
         except errors.APIError as exc:
             last_error = exc
             log.warning("Gemini %s 失敗：%s %s", model, exc.code, exc.message)
-            # 額度用完、模型不存在、伺服器忙碌時才換備用模型；其他錯誤（例如金鑰錯誤）直接停止
-            if exc.code not in (404, 429, 500, 503):
+            # 額度用完、模型不存在、伺服器忙碌或逾時才換備用模型；其他錯誤（例如金鑰錯誤）直接停止
+            if exc.code not in RETRY_CODES:
                 raise AIError(f"Gemini 回應錯誤（{exc.code}），請檢查金鑰或稍後再試") from exc
         except Exception as exc:  # 逾時、連線中斷：換下一個模型再試
             last_error = exc
